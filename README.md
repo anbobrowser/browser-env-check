@@ -23,6 +23,10 @@
 npx browser-env-check serve --open
 ```
 
+<p>
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/report-preview.png?v=1" alt="browser-env-check 6-dimension local audit report preview" width="860" />
+</p>
+
 </div>
 
 > Credentials inside `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` are always redacted as `***` and never uploaded. All `serve` traffic stays strictly on `127.0.0.1`.
@@ -30,6 +34,10 @@ npx browser-env-check serve --open
 ---
 
 ## How `browser-env-check` Compares
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/vs-mainstream.png?v=1" alt="browser-env-check vs CreepJS, BrowserScan, Pixelscan, and Rebrowser" width="860" />
+</p>
 
 | Capability | CreepJS | BrowserScan | Pixelscan | Rebrowser Detector | **`browser-env-check`** |
 | :--- | :---: | :---: | :---: | :---: | :---: |

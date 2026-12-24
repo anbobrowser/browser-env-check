@@ -23,6 +23,10 @@
 npx browser-env-check serve --open
 ```
 
+<p>
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/report-preview.png?v=1" alt="browser-env-check 6 维本地检测报告预览" width="860" />
+</p>
+
 </div>
 
 > 代理环境变量中的账密会自动脱敏为 `***`；`serve` 模式仅监听本机 `127.0.0.1`，数据不离开本机。
@@ -30,6 +34,10 @@ npx browser-env-check serve --open
 ---
 
 ## 与主流检测站对比
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/vs-mainstream-zh.png?v=1" alt="browser-env-check 对比主流浏览器环境检测站" width="860" />
+</p>
 
 | 检测能力 | CreepJS | BrowserScan | Pixelscan | Rebrowser Detector | **`browser-env-check`** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
