@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.anbobrowser/browser-env-check",
+  "title": "AnBoBrowser Environment Check",
+  "description": "Audit browser timezone/locale vs. egress, CDP webdriver flags, UA/Client Hints & headers.",
+  "version": "0.1.0",
+  "websiteUrl": "https://www.anbobrowser.com/",
+  "repository": {
+    "url": "https://github.com/anbobrowser/browser-env-check",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "browser-env-check",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "name": "browser-env-check",
+  "version": "0.1.0",
+  "mcpName": "io.github.anbobrowser/browser-env-check",
+  "description": "Zero-dependency Node.js CLI & MCP server to audit browser environment consistency: egress vs. timezone/locale mismatches, CDP webdriver flags, UA vs. Client Hints conflicts, and header alignment.",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "browser-env-check": "bin/browser-env-check.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "SKILL.md",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "browser",
+    "browser-environment",
+    "fingerprint",
+    "timezone",
+    "locale",
+    "accept-language",
+    "cdp",
+    "chrome-devtools-protocol",
+    "playwright",
+    "puppeteer",
+    "webdriver",
+    "user-agent",
+    "client-hints",
+    "diagnostics",
+    "mcp",
+    "mcp-server",
+    "cli",
+    "anbobrowser"
+  ],
+  "author": {
+    "name": "AnBoBrowser",
+    "url": "https://www.anbobrowser.com/"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anbobrowser/browser-env-check.git"
+  },
+  "homepage": "https://www.anbobrowser.com/",
+  "bugs": {
+    "url": "https://github.com/anbobrowser/browser-env-check/issues"
+  }
+}
