@@ -1,8 +1,8 @@
 {
   "name": "browser-env-check",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "mcpName": "io.github.anbobrowser/browser-env-check",
-  "description": "Zero-dependency Node.js CLI & MCP server to audit browser environment consistency: egress vs. timezone/locale mismatches, CDP webdriver flags, UA vs. Client Hints conflicts, and header alignment.",
+  "description": "Zero-dependency 6-dimension browser environment & CDP auditor (CLI + local serve + MCP): egress vs. timezone/locale, Client Hints, Worker parity, lieCount, Runtime.enable & WebRTC checks.",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {

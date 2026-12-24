@@ -1,20 +1,18 @@
 ---
 name: browser-env-check
-description: Audit browser environment consistency (egress vs. system timezone/locale, proxy env redaction), scan localhost CDP ports, inspect live browser flags (navigator.webdriver, UA vs. Client Hints, WebGL), and validate request header alignment with zero dependencies.
+description: Zero-dependency 6-dimension browser environment & CDP auditor (CLI + local zero-intrusion serve mode + MCP server). Audits egress vs. timezone/locale, HTTP vs. JS Client Hints, Web Worker parity, API integrity (lieCount, Canvas noise, toString), automation/CDP Runtime.enable side-effects, and WebRTC ICE exposure.
 ---
 
 # browser-env-check
 
-Use this skill to diagnose mismatches in browser profiles, Playwright/Puppeteer automation sessions, or local desktop environments before running web workflows.
+Use this skill to audit browser profiles, Playwright/Puppeteer sessions, or local desktop environments before running automated or sensitive web workflows.
 
 ## Commands
 
-- `npx browser-env-check` — Check local timezone/locale and proxy env variables against current egress IP metadata.
-- `npx browser-env-check --offline` — Inspect local system settings only without making network requests.
-- `npx browser-env-check --share` — Mask egress IP (`a.b.*.*`) for safe screenshot sharing.
-- `npx browser-env-check scan` — Scan localhost CDP debugging ports (`9222, 9223, 9229, 9333, 9515, 9225`).
-- `npx browser-env-check cdp 9222` — Connect read-only to a localhost CDP browser and audit `navigator.webdriver`, `userAgentData.platform`, `Intl` timezone, `navigator.languages`, and WebGL renderer.
-- `npx browser-env-check headers --ua "<UA>" --lang "<Accept-Language>" --platform "<Sec-CH-UA-Platform>" --tz "<IANA TZ>" --country "<ISO2>"` — Verify HTTP header consistency.
-- `npx -y browser-env-check mcp` — Start the zero-dependency stdio MCP server exposing `check_env_consistency`, `scan_cdp_browsers`, `audit_cdp_browser`, and `check_browser_headers`.
-
-Always append `--json` when structured output is needed.
+- `npx browser-env-check` — Check local timezone/locale and redacted proxy env vars against egress IP.
+- `npx browser-env-check serve --open` — Start a local `127.0.0.1` zero-intrusion 6-dimension audit page that captures real HTTP headers + `Accept-CH` Client Hints + Worker parity + lie detection + WebRTC + CDP `Runtime.enable` probe.
+- `npx browser-env-check serve --once --json --min-score 85` — Run a CI-gated single audit (exits with code `2` if score < `85`).
+- `npx browser-env-check scan` — Scan localhost CDP ports (`9222, 9223, 9229, 9333, 9515, 9225`).
+- `npx browser-env-check cdp 9222 --html report.html` — Run the 6-dimension audit over CDP WebSocket and export a flat HTML report.
+- `npx browser-env-check headers --ua "<UA>" --lang "<Accept-Language>" --platform "<Sec-CH-UA-Platform>" --tz "<IANA TZ>" --country "<ISO2>"` — Validate HTTP header consistency.
+- `npx -y browser-env-check mcp` — Start the stdio MCP server with 6 read-only tools (`check_env_consistency`, `scan_cdp_browsers`, `audit_cdp_browser`, `check_browser_headers`, `audit_fingerprint_payload`, `compare_profiles`).

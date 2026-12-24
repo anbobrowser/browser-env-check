@@ -1,6 +1,6 @@
 FROM node:22-alpine
 
-ARG VERSION=0.1.0
+ARG VERSION=0.2.0
 
 LABEL org.opencontainers.image.title="AnBoBrowser Environment Check CLI & MCP Server" \
       org.opencontainers.image.description="Zero-dependency Node.js CLI and MCP server to audit browser timezone/locale vs. egress, CDP webdriver flags, and HTTP header consistency." \

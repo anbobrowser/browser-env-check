@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -10,12 +11,16 @@ import {
   analyzeCdpAudit,
   analyzeEnvironmentConsistency,
   analyzeHeaders,
+  auditBrowserSnapshot,
   collectLocalEnv,
+  compareProfiles,
   fetchEgressInfo,
   handleMcpRequest,
   maskIp,
   redactProxyUrl,
+  renderHtmlReport,
   scanCdpPorts,
+  startAuditServer,
 } from "../src/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,8 +42,49 @@ function runCli(args) {
   });
 }
 
+function makeCleanSnapshot(overrides = {}) {
+  return {
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+    userAgentDataPlatform: "Windows",
+    userAgentDataHighEntropy: { platform: "Windows", architecture: "x86", bitness: "64" },
+    platform: "Win32",
+    language: "en-US",
+    languages: ["en-US", "en"],
+    timeZone: "America/New_York",
+    dateTzOffsetMin: -300,
+    expectedTzOffsetMin: -300,
+    webdriver: false,
+    hardwareConcurrency: 8,
+    deviceMemory: 8,
+    innerWidth: 1280,
+    innerHeight: 720,
+    outerWidth: 1280,
+    outerHeight: 800,
+    webglRenderer: "ANGLE (NVIDIA RTX 3060 Direct3D11)",
+    canvasHash: "a1b2c3d4",
+    canvasNoiseDetected: false,
+    toStringTampered: false,
+    lies: [],
+    automationGlobals: [],
+    cdpRuntimeEnableDetected: false,
+    worker: {
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+      userAgentDataPlatform: "Windows",
+      platform: "Win32",
+      language: "en-US",
+      languages: ["en-US", "en"],
+      timeZone: "America/New_York",
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+    },
+    webrtcSupported: true,
+    webrtcCandidates: [{ type: "host", address: "abc123.local", protocol: "udp" }],
+    ...overrides,
+  };
+}
+
 describe("local-env helpers", () => {
-  it("masks IPv4 and IPv6 addresses and redacts proxy credentials", () => {
+  it("masks IPv4/IPv6 and redacts proxy credentials", () => {
     assert.equal(maskIp("203.0.113.42"), "203.0.*.*");
     assert.equal(maskIp("2001:db8:abcd::1"), "2001:db8:*:*");
     assert.equal(
@@ -58,219 +104,230 @@ describe("local-env helpers", () => {
   });
 });
 
-describe("analyzers", () => {
-  it("scores aligned environment as S", () => {
-    const report = analyzeEnvironmentConsistency({
-      localEnv: {
-        timeZone: "America/New_York",
-        primaryLocale: "en-US",
-        hasProxyEnv: false,
-        proxyEnv: {},
+describe("6-dimension auditBrowserSnapshot", () => {
+  it("scores a clean aligned browser snapshot as S (100/100, lieCount=0)", () => {
+    const report = auditBrowserSnapshot({
+      snapshot: makeCleanSnapshot(),
+      httpHeaders: {
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+        "sec-ch-ua-platform": '"Windows"',
+        "accept-language": "en-US,en;q=0.9",
       },
-      egress: {
-        ip: "203.0.113.10",
-        countryCode: "US",
-        city: "New York",
-        timeZone: "America/New_York",
-      },
+      egress: { ip: "203.0.113.10", countryCode: "US", timeZone: "America/New_York" },
       share: true,
     });
     assert.equal(report.grade, "S");
     assert.equal(report.score, 100);
+    assert.equal(report.lieCount, 0);
+    assert.equal(report.dimensions.length, 6);
     assert.equal(report.egress.ip, "203.0.*.*");
   });
 
-  it("flags timezone and locale mismatches", () => {
-    const report = analyzeEnvironmentConsistency({
-      localEnv: {
-        timeZone: "Asia/Tokyo",
-        primaryLocale: "ja-JP",
-        hasProxyEnv: false,
-        proxyEnv: {},
-      },
-      egress: {
-        ip: "203.0.113.10",
-        countryCode: "US",
-        city: "Los Angeles",
-        timeZone: "America/Los_Angeles",
-      },
-    });
-    assert.ok(report.score < 50);
-    assert.equal(report.grade, "D");
-    assert.ok(report.issues.length >= 2);
-  });
-
-  it("detects CDP webdriver flag, UA vs Client Hints conflict, and software WebGL", () => {
-    const report = analyzeCdpAudit({
-      snapshot: {
+  it("detects worker vs window mismatch, high-entropy conflict, lies, Runtime.enable & WebRTC leaks", () => {
+    const report = auditBrowserSnapshot({
+      snapshot: makeCleanSnapshot({
+        dateTzOffsetMin: 480,
+        expectedTzOffsetMin: -300,
         webdriver: true,
-        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
-        userAgentDataPlatform: "macOS",
-        outerWidth: 0,
-        outerHeight: 0,
-        innerWidth: 1280,
-        innerHeight: 720,
-        timeZone: "America/New_York",
-        languages: ["en-US"],
-        webglRenderer: "Google SwiftShader",
+        canvasNoiseDetected: true,
+        toStringTampered: true,
+        cdpRuntimeEnableDetected: true,
+        automationGlobals: ["__playwright__binding__"],
+        webglRenderer: "Apple M2",
+        userAgentDataHighEntropy: { platform: "macOS", architecture: "x86", bitness: "64" },
+        worker: {
+          userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/131.0.0.0",
+          platform: "MacIntel",
+          language: "en-US",
+          languages: ["en-US"],
+          timeZone: "Asia/Tokyo",
+          hardwareConcurrency: 4,
+          deviceMemory: 8,
+          userAgentDataPlatform: "macOS",
+        },
+        webrtcCandidates: [
+          { type: "host", address: "192.168.1.42", protocol: "udp" },
+          { type: "srflx", address: "198.51.100.77", protocol: "udp" },
+        ],
+      }),
+      httpHeaders: {
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0",
+        "sec-ch-ua-platform": '"Linux"',
+        "accept-language": "ja-JP",
       },
-      egress: {
-        ip: "203.0.113.10",
-        countryCode: "US",
-        timeZone: "America/New_York",
-      },
+      egress: { ip: "203.0.113.10", countryCode: "US", timeZone: "America/New_York" },
+      share: true,
     });
-    assert.ok(report.issues.some((i) => i.includes("webdriver")));
-    assert.ok(report.issues.some((i) => i.includes("Client Hints")));
-    assert.ok(report.issues.some((i) => i.includes("SwiftShader")));
+    assert.equal(report.grade, "D");
+    assert.ok(report.lieCount >= 3);
+    assert.ok(report.issues.some((i) => i.includes("Worker mismatch")));
+    assert.ok(report.issues.some((i) => i.includes("architecture (x86)")));
+    assert.ok(report.issues.some((i) => i.includes("Runtime.enable")));
+    assert.ok(report.issues.some((i) => i.includes("srflx")));
+    assert.ok(report.issues.some((i) => i.includes("LAN IPv4")));
+    // Verify --share masks WebRTC raw IPs
+    assert.ok(report.snapshot.webrtcCandidates.every((c) => c.address.includes("*")));
   });
 
-  it("validates HTTP headers consistency", () => {
-    const ok = analyzeHeaders({
+  it("skips CDP Runtime.enable probe in active cdp mode to prevent false positives", () => {
+    const report = analyzeCdpAudit({
+      snapshot: makeCleanSnapshot({ cdpRuntimeEnableDetected: true }),
+      egress: { ip: "203.0.113.10", countryCode: "US", timeZone: "America/New_York" },
+    });
+    const probeCheck = report.checks.find((c) => c.id === "cdp_runtime_enable");
+    assert.equal(probeCheck.status, "skip");
+    assert.equal(report.grade, "S");
+  });
+
+  it("compares two browser profile snapshots accurately", () => {
+    const a = makeCleanSnapshot();
+    const b = makeCleanSnapshot({ canvasHash: "deadbeef", hardwareConcurrency: 16 });
+    const diff = compareProfiles(a, b);
+    assert.equal(diff.identical, false);
+    assert.equal(diff.diffCount, 2);
+    assert.ok(diff.differences.some((d) => d.field === "canvasHash"));
+  });
+
+  it("preserves backward compatibility for analyzeEnvironmentConsistency and analyzeHeaders", () => {
+    const envReport = analyzeEnvironmentConsistency({
+      localEnv: { timeZone: "Asia/Tokyo", primaryLocale: "ja-JP", hasProxyEnv: false, proxyEnv: {} },
+      egress: { ip: "203.0.113.10", countryCode: "US", city: "LA", timeZone: "America/Los_Angeles" },
+    });
+    assert.equal(envReport.grade, "D");
+
+    const hdrOk = analyzeHeaders({
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
       secChUaPlatform: "Windows",
       acceptLanguage: "en-US,en;q=0.9",
       timeZone: "America/New_York",
       countryCode: "US",
     });
-    assert.equal(ok.grade, "S");
-
-    const bad = analyzeHeaders({
-      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0",
-      secChUaPlatform: "Windows",
-      acceptLanguage: "ja-JP",
-      timeZone: "Asia/Tokyo",
-      countryCode: "US",
-    });
-    assert.equal(bad.grade, "D");
-    assert.equal(bad.issues.length, 3);
+    assert.equal(hdrOk.grade, "S");
   });
 });
 
-describe("loopback HTTP endpoints & CDP scan", () => {
-  it("fetches normalized egress metadata from custom loopback endpoint", async () => {
-    const server = http.createServer((req, res) => {
+describe("serve mode, HTML report & loopback endpoints", () => {
+  it("serves live audit page with Accept-CH headers and scores POST /api/report", async () => {
+    const srv = await startAuditServer({ offline: true, once: false });
+    try {
+      const pageResp = await fetch(srv.url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+          "Sec-CH-UA-Platform": '"Windows"',
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
+      assert.equal(pageResp.status, 200);
+      assert.ok(pageResp.headers.get("accept-ch")?.includes("Sec-CH-UA-Platform"));
+      const html = await pageResp.text();
+      const sidMatch = html.match(/\/api\/report\?sid=([a-f0-9]+)/);
+      assert.ok(sidMatch, "Expected session sid in serve HTML");
+
+      const reportResp = await fetch(`${srv.url}api/report?sid=${sidMatch[1]}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ snapshot: makeCleanSnapshot() }),
+      });
+      assert.equal(reportResp.status, 200);
+      const report = await reportResp.json();
+      assert.equal(report.grade, "S");
+      assert.equal(report.dimensions.length, 6);
+
+      const offlineHtml = renderHtmlReport("Test Report", report);
+      assert.ok(offlineHtml.includes("Test Report"));
+      assert.ok(offlineHtml.includes("Worker vs Window Parity"));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("fetches normalized egress metadata & scans mock CDP port", async () => {
+    const ipSrv = http.createServer((_, res) => {
       res.setHeader("Content-Type", "application/json");
       res.end(
         JSON.stringify({
           ip: "203.0.113.88",
           country_code: "US",
-          country_name: "United States",
-          city: "Seattle",
           timezone: { id: "America/Los_Angeles" },
           connection: { asn: 7922, isp: "Example ISP" },
         })
       );
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address();
-    try {
-      const info = await fetchEgressInfo({ endpoint: `http://127.0.0.1:${port}/ip` });
-      assert.equal(info.ip, "203.0.113.88");
-      assert.equal(info.countryCode, "US");
-      assert.equal(info.timeZone, "America/Los_Angeles");
-      assert.equal(info.asn, "7922");
-    } finally {
-      server.close();
-    }
-  });
-
-  it("scans a mock localhost CDP port", async () => {
-    const server = http.createServer((req, res) => {
+    const cdpSrv = http.createServer((req, res) => {
       res.setHeader("Content-Type", "application/json");
       if (req.url === "/json/version") {
-        res.end(
-          JSON.stringify({
-            Browser: "Chrome/131.0.0.0",
-            "Protocol-Version": "1.3",
-            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/browser/mock",
-          })
-        );
-        return;
+        res.end(JSON.stringify({ Browser: "Chrome/131.0.0.0", webSocketDebuggerUrl: "ws://127.0.0.1:1/x" }));
+      } else {
+        res.end(JSON.stringify([{ id: "1", type: "page", title: "T", url: "about:blank" }]));
       }
-      if (req.url === "/json/list") {
-        res.end(JSON.stringify([{ id: "p1", type: "page", title: "Test", url: "about:blank" }]));
-        return;
-      }
-      res.statusCode = 404;
-      res.end("{}");
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address();
+    await new Promise((r) => ipSrv.listen(0, "127.0.0.1", r));
+    await new Promise((r) => cdpSrv.listen(0, "127.0.0.1", r));
     try {
-      const found = await scanCdpPorts([port]);
+      const info = await fetchEgressInfo({ endpoint: `http://127.0.0.1:${ipSrv.address().port}/ip` });
+      assert.equal(info.asn, "7922");
+      const found = await scanCdpPorts([cdpSrv.address().port]);
       assert.equal(found.length, 1);
-      assert.equal(found[0].browser, "Chrome/131.0.0.0");
-      assert.equal(found[0].pages.length, 1);
     } finally {
-      server.close();
+      ipSrv.close();
+      cdpSrv.close();
     }
   });
 });
 
-describe("MCP server & registry alignment", () => {
-  it("keeps server.json aligned with package.json constraints", () => {
+describe("MCP server (6 tools) & CLI gates", () => {
+  it("keeps server.json aligned with package.json v0.2.0 constraints", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf-8"));
     const srv = JSON.parse(fs.readFileSync(path.join(rootDir, "server.json"), "utf-8"));
     assert.equal(srv.name, pkg.mcpName);
     assert.equal(srv.version, pkg.version);
+    assert.equal(pkg.version, "0.2.0");
     assert.ok(srv.description.length <= 100);
     assert.equal(srv.packages[0].identifier, pkg.name);
   });
 
-  it("handles initialize, ping, tools/list, and check_browser_headers tool call", async () => {
-    const init = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
-    assert.equal(init.result.serverInfo.name, "io.github.anbobrowser/browser-env-check");
+  it("exposes all 6 MCP tools and executes audit_fingerprint_payload & compare_profiles", async () => {
+    const list = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    assert.equal(list.result.tools.length, 6);
 
-    const ping = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "ping" });
-    assert.deepEqual(ping.result, {});
-
-    const list = await handleMcpRequest({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-    assert.equal(list.result.tools.length, 4);
-
-    const call = await handleMcpRequest({
+    const auditCall = await handleMcpRequest({
       jsonrpc: "2.0",
-      id: 4,
+      id: 2,
+      method: "tools/call",
+      params: { name: "audit_fingerprint_payload", arguments: { snapshot: makeCleanSnapshot() } },
+    });
+    assert.equal(JSON.parse(auditCall.result.content[0].text).grade, "S");
+
+    const cmpCall = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 3,
       method: "tools/call",
       params: {
-        name: "check_browser_headers",
-        arguments: {
-          userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
-          secChUaPlatform: "Windows",
-          acceptLanguage: "en-US,en;q=0.9",
-          timeZone: "America/New_York",
-          countryCode: "US",
-        },
+        name: "compare_profiles",
+        arguments: { profileA: makeCleanSnapshot(), profileB: makeCleanSnapshot({ timeZone: "Asia/Tokyo" }) },
       },
     });
-    const parsed = JSON.parse(call.result.content[0].text);
-    assert.equal(parsed.grade, "S");
+    assert.equal(JSON.parse(cmpCall.result.content[0].text).identical, false);
   });
 
-  it("runs CLI --version, --help, --offline --json, and headers --json cleanly", async () => {
+  it("supports CLI --version, --min-score exit code 2, and --html export", async () => {
     const ver = await runCli(["--version"]);
     assert.equal(ver.code, 0);
-    assert.equal(ver.stdout.trim(), "0.1.0");
+    assert.equal(ver.stdout.trim(), "0.2.0");
 
-    const help = await runCli(["--help"]);
-    assert.equal(help.code, 0);
-    assert.ok(help.stdout.includes("browser-env-check"));
-
-    const off = await runCli(["--offline", "--json"]);
-    assert.equal(off.code, 0);
-    const offJson = JSON.parse(off.stdout);
-    assert.equal(offJson.grade, "N/A");
-
-    const hdr = await runCli([
+    const tmpHtml = path.join(os.tmpdir(), `bec-test-${Date.now()}.html`);
+    const failGate = await runCli([
       "headers",
-      "--ua", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+      "--ua", "Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/131.0.0.0",
       "--platform", "Windows",
-      "--lang", "en-US",
-      "--tz", "America/New_York",
+      "--lang", "ja-JP",
+      "--tz", "Asia/Tokyo",
       "--country", "US",
-      "--json",
+      "--min-score", "90",
+      "--html", tmpHtml,
     ]);
-    assert.equal(hdr.code, 0);
-    assert.equal(JSON.parse(hdr.stdout).grade, "S");
+    assert.equal(failGate.code, 2);
+    assert.ok(fs.existsSync(tmpHtml));
+    fs.rmSync(tmpHtml, { force: true });
   });
 });

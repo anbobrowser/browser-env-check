@@ -2,11 +2,12 @@
 
 # browser-env-check
 
-**零依赖 Node.js CLI 与 stdio MCP Server —— 一行命令排查浏览器环境一致性：出口与时区/语言错位、CDP `navigator.webdriver` 暴露、UA 与 Client Hints 冲突。**
+**零依赖 6 维浏览器环境与 CDP 审计工具（CLI + 本地零侵入诊断站 + MCP Server）—— 覆盖出口与时区/语言对齐、真实 HTTP 与 Client Hints 交叉核验、Web Worker 一致性、`lieCount` 篡改检测、CDP `Runtime.enable` 探针与 WebRTC 暴露检测。**
 
 <p>
   <img src="https://img.shields.io/badge/node-%3E%3D20-0958D9?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/dependencies-0-0958D9?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/version-0.2.0-0958D9?style=flat-square&labelColor=0F172A" alt="v0.2.0" />
   <img src="https://img.shields.io/badge/license-MIT-0958D9?style=flat-square&labelColor=0F172A" alt="MIT License" />
   <a href="https://www.anbobrowser.com/"><img src="https://img.shields.io/badge/website-anbobrowser.com-0958D9?style=flat-square&labelColor=0F172A" alt="AnBoBrowser" /></a>
 </p>
@@ -18,42 +19,51 @@
 </p>
 
 ```bash
-npx browser-env-check
+# 一键启动本地零侵入 6 维体检页（无需挂载 CDP，零污染真测）
+npx browser-env-check serve --open
 ```
 
 </div>
 
-> 代理环境变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`）中的账密会自动脱敏为 `***`，绝不上传。
+> 代理环境变量中的账密会自动脱敏为 `***`；`serve` 模式仅监听本机 `127.0.0.1`，数据不离开本机。
 
 ---
 
-## 为什么需要它
+## 与主流检测站对比
 
-在调试 Playwright / Puppeteer 自动化脚本或多配置隔离浏览器环境时，只查出口 IP 往往不够。**出口地区**、**系统/Intl 时区**、**浏览器语言头**、**`navigator.webdriver` 标记** 以及 **Client Hints（`Sec-CH-UA-Platform`）** 之间的微小冲突，常常才是导致异常验证或会话中断的原因。
-
-`browser-env-check` 为开发者与 AI Agent 提供零依赖的一键体检报告和 `S–D` 一致性评级。
+| 检测能力 | CreepJS | BrowserScan | Pixelscan | Rebrowser Detector | **`browser-env-check`** |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| 出口 vs 时区 / 语言 / `Date` 偏移 | 部分 | 是 | 是 | 否 | **是** |
+| 真实 HTTP 头 vs JS + High-Entropy Client Hints | 否 | 是 | 部分 | 否 | **是**（`serve` 模式） |
+| Window vs Dedicated Web Worker 一致性 | 是 | 部分 | 否 | 否 | **是** |
+| `lieCount`（描述符 / `toString` / Canvas 噪点） | 是 | 部分 | 否 | 否 | **是** |
+| CDP `Runtime.enable` 与自动化全局变量 | 部分 | 部分 | 否 | 是 | **是** |
+| WebRTC `host` / `srflx` 泄漏检测 | 部分 | 是 | 是 | 否 | **是** |
+| **CLI + CI 门禁（`--min-score`，退出码 `2`）** | 否 | 否 | 否 | 否 | **是** |
+| **离线扁平 HTML 报告导出（`--html`）** | 否 | 否 | 否 | 否 | **是** |
+| **零依赖本地 MCP Server（6 个只读工具）** | 否 | 否 | 否 | 否 | **是** |
 
 ---
 
 ## 常用命令
 
 ```bash
-# 对比本机时区/语言环境与当前出口 IP 信息
+# 1. 启动本地零侵入 6 维诊断页（捕获真实 HTTP 头与 Accept-CH）
+npx browser-env-check serve --open
+
+# 2. CI 自动化门禁：总分低于 85 返回退出码 2，并导出离线 HTML 报告
+npx browser-env-check serve --once --json --min-score 85 --html audit-report.html
+
+# 3. 本机环境与出口快速自检
 npx browser-env-check
-
-# 离线模式（仅检查本机配置，不发起网络请求）
 npx browser-env-check --offline
-
-# 分享脱敏模式（将出口 IP 打码为 a.b.*.*）
 npx browser-env-check --share
 
-# 扫描本机 Chrome DevTools Protocol (CDP) 调试端口
+# 4. 扫描本机 CDP 端口并审计运行中的浏览器
 npx browser-env-check scan
+npx browser-env-check cdp 9222 --html cdp-report.html
 
-# 只读审计正在运行的浏览器 CDP 实例（需 Node.js >= 22 原生 WebSocket）
-npx browser-env-check cdp 9222
-
-# 直接校验 HTTP 请求头一致性
+# 5. 离线校验 HTTP 请求头一致性
 npx browser-env-check headers \
   --ua "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0" \
   --platform "Windows" \
@@ -62,11 +72,9 @@ npx browser-env-check headers \
   --country "US"
 ```
 
-任意命令追加 `--json` 即可输出结构化 JSON，方便接入脚本或 CI。
-
 ---
 
-## MCP Server 配置（Claude Code / Claude Desktop / Cursor / Windsurf）
+## MCP Server 配置（6 个只读工具）
 
 ```json
 {
@@ -79,14 +87,7 @@ npx browser-env-check headers \
 }
 ```
 
-### 内置 4 个只读 MCP 工具
-
-| 工具名 | 说明 |
-| :--- | :--- |
-| `check_env_consistency` | 对比本机时区/语言、脱敏后的代理环境变量与公网出口信息 |
-| `scan_cdp_browsers` | 扫描本机 CDP 调试端口，发现正在运行的 Chrome / Playwright / 隔离浏览器 |
-| `audit_cdp_browser` | 通过 CDP WebSocket 只读审计 `webdriver`、UA/Client Hints、时区、语言与 WebGL 渲染器 |
-| `check_browser_headers` | 校验 `User-Agent`、`Sec-CH-UA-Platform`、`Accept-Language`、时区与目标国家是否一致 |
+包括：`check_env_consistency`、`scan_cdp_browsers`、`audit_cdp_browser`、`check_browser_headers`、`audit_fingerprint_payload`、`compare_profiles`。
 
 ---
 

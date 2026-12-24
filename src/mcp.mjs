@@ -1,12 +1,17 @@
 import readline from "node:readline";
 import { collectLocalEnv } from "./local-env.mjs";
 import { fetchEgressInfo } from "./egress.mjs";
-import { analyzeEnvironmentConsistency, analyzeHeaders } from "./analyzer.mjs";
+import {
+  analyzeEnvironmentConsistency,
+  analyzeHeaders,
+  auditBrowserSnapshot,
+  compareProfiles,
+} from "./analyzer.mjs";
 import { auditCdpEndpoint, DEFAULT_CDP_PORTS, scanCdpPorts } from "./cdp.mjs";
 
 const SERVER_INFO = {
   name: "io.github.anbobrowser/browser-env-check",
-  version: "0.1.0",
+  version: "0.2.0",
 };
 
 const TOOLS = [
@@ -18,14 +23,8 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        offline: {
-          type: "boolean",
-          description: "Skip remote egress IP lookup and inspect local environment only.",
-        },
-        share: {
-          type: "boolean",
-          description: "Mask IP address in output for safe sharing.",
-        },
+        offline: { type: "boolean", description: "Skip remote egress IP lookup and inspect local environment only." },
+        share: { type: "boolean", description: "Mask IP address in output for safe sharing." },
       },
     },
   },
@@ -48,24 +47,15 @@ const TOOLS = [
   {
     name: "audit_cdp_browser",
     description:
-      "Connect read-only to a localhost CDP endpoint (port or URL) and audit webdriver flag, UA vs Client Hints, timezone, language, and WebGL renderer.",
+      "Connect read-only to a localhost CDP endpoint (port or URL) and run the 6-dimension audit (egress alignment, Client Hints, Worker parity, lie detection, automation flags, and WebRTC).",
     annotations: { readOnlyHint: true, openWorldHint: true },
     inputSchema: {
       type: "object",
       required: ["target"],
       properties: {
-        target: {
-          type: "string",
-          description: "Local CDP port (e.g. '9222') or http://127.0.0.1:9222 endpoint.",
-        },
-        offline: {
-          type: "boolean",
-          description: "Skip remote egress IP lookup during comparison.",
-        },
-        share: {
-          type: "boolean",
-          description: "Mask egress IP in output.",
-        },
+        target: { type: "string", description: "Local CDP port (e.g. '9222') or http://127.0.0.1:9222 endpoint." },
+        offline: { type: "boolean", description: "Skip remote egress IP lookup during comparison." },
+        share: { type: "boolean", description: "Mask egress IP in output." },
       },
     },
   },
@@ -85,13 +75,42 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "audit_fingerprint_payload",
+    description:
+      "Run the full 6-dimension audit (network/egress, Client Hints/headers, Worker parity, lieCount, automation/CDP, WebRTC) on any supplied browser snapshot payload.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["snapshot"],
+      properties: {
+        snapshot: { type: "object", description: "Browser environment snapshot object." },
+        httpHeaders: { type: "object", description: "Optional HTTP request headers captured server-side." },
+        egress: { type: "object", description: "Optional egress metadata ({ ip, countryCode, timeZone })." },
+        share: { type: "boolean", description: "Mask IP addresses in output." },
+      },
+    },
+  },
+  {
+    name: "compare_profiles",
+    description:
+      "Compare two browser environment snapshots field-by-field to verify isolation or detect fingerprint drift.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["profileA", "profileB"],
+      properties: {
+        profileA: { type: "object", description: "First browser profile snapshot." },
+        profileB: { type: "object", description: "Second browser profile snapshot." },
+      },
+    },
+  },
 ];
 
 export async function handleMcpRequest(msg) {
   if (!msg || typeof msg !== "object") return null;
   const { id, method, params } = msg;
 
-  // Notifications require no response
   if (id === undefined || id === null) return null;
 
   if (method === "initialize") {
@@ -138,12 +157,24 @@ export async function handleMcpRequest(msg) {
           timeZone: args.timeZone || "",
           countryCode: args.countryCode || "",
         });
+      } else if (name === "audit_fingerprint_payload") {
+        if (!args.snapshot || typeof args.snapshot !== "object") {
+          throw new Error("Missing required object parameter: snapshot");
+        }
+        data = auditBrowserSnapshot({
+          snapshot: args.snapshot,
+          httpHeaders: args.httpHeaders || null,
+          egress: args.egress || null,
+          share: Boolean(args.share),
+          mode: "browser",
+        });
+      } else if (name === "compare_profiles") {
+        if (!args.profileA || !args.profileB) {
+          throw new Error("Missing required parameters: profileA and profileB");
+        }
+        data = compareProfiles(args.profileA, args.profileB);
       } else {
-        return {
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32601, message: `Unknown tool: ${name}` },
-        };
+        return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${name}` } };
       }
 
       return {
@@ -165,11 +196,7 @@ export async function handleMcpRequest(msg) {
     }
   }
 
-  return {
-    jsonrpc: "2.0",
-    id,
-    error: { code: -32601, message: `Method not found: ${method}` },
-  };
+  return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } };
 }
 
 export function startMcpServer() {

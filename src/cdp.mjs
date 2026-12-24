@@ -1,36 +1,7 @@
 import { analyzeCdpAudit } from "./analyzer.mjs";
+import { buildBrowserProbeExpression } from "./probe-script.mjs";
 
 export const DEFAULT_CDP_PORTS = [9222, 9223, 9229, 9333, 9515, 9225];
-
-const AUDIT_EXPRESSION = `(() => {
-  let webglRenderer = "";
-  try {
-    const c = document.createElement("canvas");
-    const gl = c.getContext("webgl") || c.getContext("experimental-webgl");
-    if (gl) {
-      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-      webglRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : String(gl.getParameter(gl.RENDERER) || "");
-    }
-  } catch {}
-  return {
-    userAgent: navigator.userAgent || "",
-    userAgentDataPlatform: (navigator.userAgentData && navigator.userAgentData.platform) || "",
-    platform: navigator.platform || "",
-    language: navigator.language || "",
-    languages: Array.isArray(navigator.languages) ? Array.from(navigator.languages) : [],
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
-    webdriver: Boolean(navigator.webdriver),
-    hardwareConcurrency: navigator.hardwareConcurrency || 0,
-    deviceMemory: navigator.deviceMemory || 0,
-    innerWidth: window.innerWidth || 0,
-    innerHeight: window.innerHeight || 0,
-    outerWidth: window.outerWidth || 0,
-    outerHeight: window.outerHeight || 0,
-    screenWidth: window.screen ? window.screen.width : 0,
-    screenHeight: window.screen ? window.screen.height : 0,
-    webglRenderer,
-  };
-})()`;
 
 async function fetchJson(url, timeoutMs = 1500) {
   const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
@@ -81,7 +52,7 @@ function normalizeCdpBaseUrl(target) {
   return String(target).replace(/\/+$/, "");
 }
 
-function evaluateViaWebSocket(wsUrl, expression, timeoutMs = 5000) {
+function evaluateViaWebSocket(wsUrl, expression, timeoutMs = 8000) {
   if (typeof WebSocket !== "function") {
     throw new Error("Node.js WebSocket global not available (requires Node.js >= 22 or --experimental-websocket)");
   }
@@ -97,7 +68,7 @@ function evaluateViaWebSocket(wsUrl, expression, timeoutMs = 5000) {
         JSON.stringify({
           id: 1,
           method: "Runtime.evaluate",
-          params: { expression, returnByValue: true },
+          params: { expression, returnByValue: true, awaitPromise: true },
         })
       );
     });
@@ -132,7 +103,7 @@ function evaluateViaWebSocket(wsUrl, expression, timeoutMs = 5000) {
   });
 }
 
-export async function auditCdpEndpoint(target, { egress = null, share = false, timeoutMs = 5000 } = {}) {
+export async function auditCdpEndpoint(target, { egress = null, share = false, timeoutMs = 8000 } = {}) {
   const baseUrl = normalizeCdpBaseUrl(target);
   let wsUrl = "";
   let browser = "";
@@ -153,7 +124,8 @@ export async function auditCdpEndpoint(target, { egress = null, share = false, t
     throw new Error(`No debuggable page WebSocket URL found at ${baseUrl}`);
   }
 
-  const snapshot = await evaluateViaWebSocket(wsUrl, AUDIT_EXPRESSION, timeoutMs);
+  const probeExpr = buildBrowserProbeExpression({ enableCdpProbe: false });
+  const snapshot = await evaluateViaWebSocket(wsUrl, probeExpr, timeoutMs);
   const report = analyzeCdpAudit({ snapshot, egress, share });
   return {
     endpoint: baseUrl,

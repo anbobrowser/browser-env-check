@@ -14,7 +14,13 @@ export {
   analyzeCdpAudit,
   analyzeEnvironmentConsistency,
   analyzeHeaders,
+  auditBrowserSnapshot,
+  compareProfiles,
 } from "./analyzer.mjs";
+
+export { buildBrowserProbeExpression } from "./probe-script.mjs";
+
+export { renderHtmlReport, startAuditServer } from "./server.mjs";
 
 export {
   DEFAULT_CDP_PORTS,
