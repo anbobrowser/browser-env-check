@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/version-0.2.0-0958D9?style=flat-square&labelColor=0F172A" alt="v0.2.0" />
   <img src="https://img.shields.io/badge/license-MIT-0958D9?style=flat-square&labelColor=0F172A" alt="MIT License" />
   <a href="https://www.anbobrowser.com/"><img src="https://img.shields.io/badge/website-anbobrowser.com-0958D9?style=flat-square&labelColor=0F172A" alt="AnBoBrowser" /></a>
+  <a href="https://glama.ai/mcp/servers/anbobrowser/browser-env-check"><img src="https://glama.ai/mcp/servers/anbobrowser/browser-env-check/badges/score.svg" alt="Glama MCP Server" /></a>
 </p>
 
 <p>
