@@ -203,6 +203,10 @@ function parseFlags(argv) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv.length === 0 && (process.env.GLAMA_VERSION || process.env.MCP_SERVER === "1")) {
+    startMcpServer();
+    return 0;
+  }
   const { positional, flags } = parseFlags(argv);
 
   if (flags.version) {
