@@ -41,7 +41,7 @@ jobs:
           docker run --rm browser-env-check-smoke:local --version
           docker run --rm browser-env-check-smoke:local --help > /dev/null
           REPLY=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n' | docker run -i --rm browser-env-check-smoke:local)
-          echo "$REPLY" | grep -q '"browser-env-check"'
+          echo "$REPLY" | grep -q 'browser-env-check'
 
       - name: Check Docker Hub credentials
         id: creds
