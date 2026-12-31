@@ -1,9 +1,9 @@
 FROM node:22-alpine
 
-ARG VERSION=0.2.0
+ARG VERSION=0.3.0
 
 LABEL org.opencontainers.image.title="AnBoBrowser Environment Check CLI & MCP Server" \
-      org.opencontainers.image.description="Zero-dependency Node.js CLI and MCP server to audit browser timezone/locale vs. egress, CDP webdriver flags, and HTTP header consistency." \
+      org.opencontainers.image.description="Zero-dependency Node.js CLI and 7-tool MCP server to audit browser timezone/locale vs. egress, Client Hints, Dedicated & SharedWorker parity, GPU/OS sanity, lieCount, CDP, WebRTC, and vector PDF reports." \
       org.opencontainers.image.url="https://www.anbobrowser.com/" \
       org.opencontainers.image.documentation="https://www.anbobrowser.com/" \
       org.opencontainers.image.source="https://github.com/anbobrowser/browser-env-check" \
@@ -24,3 +24,4 @@ RUN sed -i 's/\r$//' /app/bin/browser-env-check.mjs \
 USER node
 
 ENTRYPOINT ["node", "/app/bin/browser-env-check.mjs"]
+CMD ["mcp"]

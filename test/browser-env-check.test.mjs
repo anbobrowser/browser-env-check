@@ -15,12 +15,15 @@ import {
   collectLocalEnv,
   compareProfiles,
   fetchEgressInfo,
+  generatePdfReport,
   handleMcpRequest,
   maskIp,
   redactProxyUrl,
+  renderDiffHtmlReport,
   renderHtmlReport,
   scanCdpPorts,
   startAuditServer,
+  writeReportFile,
 } from "../src/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -275,20 +278,24 @@ describe("serve mode, HTML report & loopback endpoints", () => {
   });
 });
 
-describe("MCP server (6 tools) & CLI gates", () => {
-  it("keeps server.json aligned with package.json v0.2.0 constraints", () => {
+describe("MCP server (7 tools) & CLI gates", () => {
+  it("keeps server.json aligned with package.json v0.3.0 constraints", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf-8"));
     const srv = JSON.parse(fs.readFileSync(path.join(rootDir, "server.json"), "utf-8"));
     assert.equal(srv.name, pkg.mcpName);
     assert.equal(srv.version, pkg.version);
-    assert.equal(pkg.version, "0.2.0");
+    assert.equal(pkg.version, "0.3.0");
     assert.ok(srv.description.length <= 100);
     assert.equal(srv.packages[0].identifier, pkg.name);
   });
 
-  it("exposes all 6 MCP tools and executes audit_fingerprint_payload & compare_profiles", async () => {
+  it("exposes all 7 read-only MCP tools and executes audit, compare & probe script", async () => {
     const list = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    assert.equal(list.result.tools.length, 6);
+    assert.equal(list.result.tools.length, 7);
+    for (const t of list.result.tools) {
+      assert.equal(t.annotations?.readOnlyHint, true);
+      assert.equal(t.annotations?.destructiveHint, false);
+    }
 
     const auditCall = await handleMcpRequest({
       jsonrpc: "2.0",
@@ -307,27 +314,114 @@ describe("MCP server (6 tools) & CLI gates", () => {
         arguments: { profileA: makeCleanSnapshot(), profileB: makeCleanSnapshot({ timeZone: "Asia/Tokyo" }) },
       },
     });
-    assert.equal(JSON.parse(cmpCall.result.content[0].text).identical, false);
+    const cmpJson = JSON.parse(cmpCall.result.content[0].text);
+    assert.equal(cmpJson.identical, false);
+    assert.ok(typeof cmpJson.similarityPct === "number");
+
+    const scriptCall = await handleMcpRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "get_browser_probe_script", arguments: { enableCdpProbe: true } },
+    });
+    const scriptJson = JSON.parse(scriptCall.result.content[0].text);
+    assert.equal(scriptJson.version, "0.3.0");
+    assert.ok(scriptJson.expression.includes("SharedWorker"));
   });
 
-  it("supports CLI --version, --min-score exit code 2, and --html export", async () => {
+  it("supports v0.3.0 SharedWorker parity, GPU/OS sanity, TTS voice check, and screen geometry", () => {
+    const report = auditBrowserSnapshot({
+      snapshot: makeCleanSnapshot({
+        language: "ja-JP",
+        languages: ["ja-JP"],
+        speechVoiceLangs: ["en-US", "de-DE"],
+        platform: "MacIntel",
+        webglRenderer: "ANGLE (Apple M3 Metal)",
+        screenWidth: 1280,
+        screenHeight: 720,
+        availWidth: 1280,
+        availHeight: 900,
+        sharedWorker: {
+          userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0",
+          platform: "Win32",
+          language: "en-US",
+          languages: ["en-US"],
+          timeZone: "Europe/Berlin",
+          hardwareConcurrency: 8,
+          deviceMemory: 8,
+          userAgentDataPlatform: "Windows",
+        },
+      }),
+      egress: { ip: "203.0.113.10", countryCode: "JP", timeZone: "Asia/Tokyo" },
+    });
+    assert.ok(report.issues.some((i) => i.includes("speechSynthesis voices")));
+    assert.ok(report.issues.some((i) => i.includes("navigator.platform")));
+    assert.ok(report.issues.some((i) => i.includes("Apple Silicon/GPU")));
+    assert.ok(report.issues.some((i) => i.includes("SharedWorker mismatch")));
+    assert.ok(report.issues.some((i) => i.includes("Screen/viewport geometry")));
+
+    const pdfBuf = generatePdfReport("v0.3.0 Audit Test", report);
+    const pdfStr = pdfBuf.toString("latin1");
+    assert.ok(pdfStr.startsWith("%PDF-1.4"));
+    assert.ok(pdfStr.includes("%%EOF"));
+
+    const diff = compareProfiles(makeCleanSnapshot(), makeCleanSnapshot({ webglRenderer: "ANGLE (Apple M3)", colorDepth: 30 }));
+    const diffPdf = generatePdfReport("Diff Test", diff).toString("latin1");
+    assert.ok(diffPdf.startsWith("%PDF-1.4"));
+    assert.ok(diffPdf.includes("%%EOF"));
+    assert.ok(renderDiffHtmlReport("Diff Test", diff).includes("webglRenderer"));
+  });
+
+  it("supports CLI --version, --pdf, snapshot, diff, --min-score exit code 2, and mcp handshake", async () => {
     const ver = await runCli(["--version"]);
     assert.equal(ver.code, 0);
-    assert.equal(ver.stdout.trim(), "0.2.0");
+    assert.equal(ver.stdout.trim(), "0.3.0");
 
-    const tmpHtml = path.join(os.tmpdir(), `bec-test-${Date.now()}.html`);
-    const failGate = await runCli([
-      "headers",
-      "--ua", "Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/131.0.0.0",
-      "--platform", "Windows",
-      "--lang", "ja-JP",
-      "--tz", "Asia/Tokyo",
-      "--country", "US",
-      "--min-score", "90",
-      "--html", tmpHtml,
-    ]);
-    assert.equal(failGate.code, 2);
-    assert.ok(fs.existsSync(tmpHtml));
-    fs.rmSync(tmpHtml, { force: true });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bec-v03-"));
+    try {
+      const snapA = path.join(tmpDir, "a.json");
+      const snapB = path.join(tmpDir, "b.json");
+      const pdfOut = path.join(tmpDir, "audit.pdf");
+      const diffHtml = path.join(tmpDir, "diff.html");
+      fs.writeFileSync(snapA, JSON.stringify({ snapshot: makeCleanSnapshot() }));
+      fs.writeFileSync(snapB, JSON.stringify({ snapshot: makeCleanSnapshot({ timeZone: "Europe/London" }) }));
+
+      const snapRun = await runCli(["snapshot", snapA, "--pdf", pdfOut, "--min-score", "95"]);
+      assert.equal(snapRun.code, 0);
+      assert.equal(fs.readFileSync(pdfOut).subarray(0, 8).toString("latin1"), "%PDF-1.4");
+
+      const diffRun = await runCli(["diff", snapA, snapB, "--html", diffHtml]);
+      assert.equal(diffRun.code, 0);
+      assert.ok(fs.readFileSync(diffHtml, "utf-8").includes("timeZone"));
+
+      const tmpHtml = path.join(tmpDir, "headers.html");
+      const failGate = await runCli([
+        "headers",
+        "--ua", "Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/131.0.0.0",
+        "--platform", "Windows",
+        "--lang", "ja-JP",
+        "--tz", "Asia/Tokyo",
+        "--country", "US",
+        "--min-score", "90",
+        "--html", tmpHtml,
+      ]);
+      assert.equal(failGate.code, 2);
+      assert.ok(fs.existsSync(tmpHtml));
+
+      const wRes = await writeReportFile(path.join(tmpDir, "w.pdf"), "Write Test", compareProfiles(makeCleanSnapshot(), makeCleanSnapshot()));
+      assert.equal(wRes.format, "pdf");
+
+      const mcpChild = await new Promise((resolve) => {
+        const c = spawn(process.execPath, [binPath, "mcp"], { cwd: rootDir, stdio: ["pipe", "pipe", "pipe"] });
+        let out = "";
+        c.stdout.on("data", (d) => (out += d.toString()));
+        c.on("close", (code) => resolve({ code, out }));
+        c.stdin.end('{"jsonrpc":"2.0","id":1,"method":"initialize"}\n');
+      });
+      assert.equal(mcpChild.code, 0);
+      assert.equal(JSON.parse(mcpChild.out.trim()).result.serverInfo.version, "0.3.0");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

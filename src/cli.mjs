@@ -4,9 +4,15 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { collectLocalEnv } from "./local-env.mjs";
 import { fetchEgressInfo } from "./egress.mjs";
-import { analyzeEnvironmentConsistency, analyzeHeaders } from "./analyzer.mjs";
+import {
+  analyzeEnvironmentConsistency,
+  analyzeHeaders,
+  auditBrowserSnapshot,
+  compareProfiles,
+} from "./analyzer.mjs";
 import { auditCdpEndpoint, DEFAULT_CDP_PORTS, scanCdpPorts } from "./cdp.mjs";
-import { renderHtmlReport, startAuditServer } from "./server.mjs";
+import { startAuditServer } from "./server.mjs";
+import { formatDiffTerminal, writeReportFile } from "./report.mjs";
 import { startMcpServer } from "./mcp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,18 +22,22 @@ const HELP_TEXT = `browser-env-check v${pkg.version} — 6-dimension browser env
 
 Usage:
   browser-env-check                         Check local timezone/locale vs. egress IP
-  browser-env-check serve [options]         Start zero-intrusion local audit site (real HTTP + JS + Worker + WebRTC + CDP probe)
+  browser-env-check serve [options]         Start zero-intrusion local audit site (real HTTP + JS + Worker + SharedWorker + WebRTC + CDP)
   browser-env-check scan [--ports 9222,...] Scan localhost CDP browser debug ports
   browser-env-check cdp <port|url>          Run 6-dimension audit on a live browser via CDP WebSocket
   browser-env-check headers [options]       Check User-Agent / Client Hints / Locale alignment
-  browser-env-check mcp                     Start zero-dependency stdio MCP server (6 tools)
+  browser-env-check snapshot <file.json>    Audit a saved browser snapshot JSON offline
+  browser-env-check diff <a.json> <b.json>  Compare two browser snapshots & compute similarity
+  browser-env-check mcp                     Start zero-dependency stdio MCP server (7 tools)
 
 Options:
   --json                 Output structured JSON
-  --html <path>          Write offline flat HTML report to file
+  --pdf [path]           Write zero-dependency vector PDF 1.4 report (default: browser-env-check-report.pdf)
+  --html [path]          Write offline flat HTML report (default: browser-env-check-report.html)
+  --report <path>        Write report by extension (.pdf or .html)
   --min-score <n>        CI gate: exit with code 2 if score < n
   --offline              Skip remote egress IP lookup
-  --share                Mask egress IP in output
+  --share                Mask egress & WebRTC IPs in output
   --endpoint <url>       Custom IP/timezone JSON endpoint
   --port <n>             Port for 'serve' mode (default: auto)
   --once                 Stop 'serve' automatically after first report
@@ -101,11 +111,17 @@ function openBrowser(url) {
   }
 }
 
-function maybeWriteHtml(flags, title, report) {
-  if (!flags.html) return;
-  fs.writeFileSync(flags.html, renderHtmlReport(title, report), "utf-8");
-  if (!flags.json) {
-    console.error(`Saved HTML report: ${path.resolve(flags.html)}`);
+async function maybeWriteReports(flags, title, report) {
+  const targets = [];
+  if (flags.html) targets.push(flags.html);
+  if (flags.pdf) targets.push(flags.pdf);
+  if (flags.report) targets.push(flags.report);
+
+  for (const target of [...new Set(targets)]) {
+    const written = await writeReportFile(target, title, report);
+    if (!flags.json) {
+      console.error(`Saved ${written.format.toUpperCase()} report: ${path.resolve(target)} (${written.bytes} bytes)`);
+    }
   }
 }
 
@@ -118,6 +134,10 @@ function applyMinScoreGate(flags, report) {
     return 2;
   }
   return 0;
+}
+
+function readJsonFile(filePath) {
+  return JSON.parse(fs.readFileSync(path.resolve(filePath), "utf-8"));
 }
 
 function parseFlags(argv) {
@@ -133,6 +153,8 @@ function parseFlags(argv) {
     port: 0,
     minScore: null,
     html: "",
+    pdf: "",
+    report: "",
     endpoint: "",
     ports: "",
     ua: "",
@@ -153,7 +175,21 @@ function parseFlags(argv) {
     else if (a === "-v" || a === "--version") flags.version = true;
     else if (a === "--port" && argv[i + 1]) flags.port = Number(argv[++i]) || 0;
     else if (a === "--min-score" && argv[i + 1]) flags.minScore = Number(argv[++i]);
-    else if (a === "--html" && argv[i + 1]) flags.html = argv[++i];
+    else if (a === "--html") {
+      const next = argv[i + 1];
+      if (next && !next.startsWith("-") && /\.html?$/i.test(next)) {
+        flags.html = argv[++i];
+      } else {
+        flags.html = "browser-env-check-report.html";
+      }
+    } else if (a === "--pdf") {
+      const next = argv[i + 1];
+      if (next && !next.startsWith("-") && /\.pdf$/i.test(next)) {
+        flags.pdf = argv[++i];
+      } else {
+        flags.pdf = "browser-env-check-report.pdf";
+      }
+    } else if (a === "--report" && argv[i + 1]) flags.report = argv[++i];
     else if (a === "--endpoint" && argv[i + 1]) flags.endpoint = argv[++i];
     else if (a === "--ports" && argv[i + 1]) flags.ports = argv[++i];
     else if (a === "--ua" && argv[i + 1]) flags.ua = argv[++i];
@@ -194,8 +230,8 @@ export async function main(argv = process.argv.slice(2)) {
       once: flags.once,
       onReport: flags.once
         ? null
-        : (report) => {
-            maybeWriteHtml(flags, "browser-env-check Live Audit", report);
+        : async (report) => {
+            await maybeWriteReports(flags, "browser-env-check Live Audit", report);
             if (flags.json) console.log(JSON.stringify(report, null, 2));
             else console.log(`\n${renderReport("Live Browser Audit", report)}\n`);
           },
@@ -205,7 +241,7 @@ export async function main(argv = process.argv.slice(2)) {
 
     if (flags.once) {
       const report = await srv.waitForFirstReport();
-      maybeWriteHtml(flags, "browser-env-check Live Audit", report);
+      await maybeWriteReports(flags, "browser-env-check Live Audit", report);
       if (flags.json) console.log(JSON.stringify(report, null, 2));
       else console.log(renderReport("Live Browser Audit", report));
       await srv.close();
@@ -242,10 +278,50 @@ export async function main(argv = process.argv.slice(2)) {
     }
     const egress = flags.offline ? null : await fetchEgressInfo({ endpoint: flags.endpoint }).catch(() => null);
     const report = await auditCdpEndpoint(target, { egress, share: flags.share });
-    maybeWriteHtml(flags, `CDP Browser Audit (${report.endpoint})`, report);
+    await maybeWriteReports(flags, `CDP Browser Audit (${report.endpoint})`, report);
     if (flags.json) console.log(JSON.stringify(report, null, 2));
     else console.log(renderReport(`CDP Browser Audit (${report.endpoint})`, report));
     return applyMinScoreGate(flags, report);
+  }
+
+  if (cmd === "snapshot") {
+    const filePath = positional[1];
+    if (!filePath) {
+      console.error("Usage: browser-env-check snapshot <file.json>");
+      return 1;
+    }
+    const raw = readJsonFile(filePath);
+    const payload = raw && typeof raw.snapshot === "object" ? raw : { snapshot: raw };
+    const report = auditBrowserSnapshot({
+      snapshot: payload.snapshot || {},
+      httpHeaders: payload.httpHeaders || null,
+      egress: payload.egress || null,
+      share: flags.share,
+      mode: "browser",
+    });
+    await maybeWriteReports(flags, `Snapshot Audit (${path.basename(filePath)})`, report);
+    if (flags.json) console.log(JSON.stringify(report, null, 2));
+    else console.log(renderReport(`Snapshot Audit (${path.basename(filePath)})`, report));
+    return applyMinScoreGate(flags, report);
+  }
+
+  if (cmd === "diff") {
+    const fileA = positional[1];
+    const fileB = positional[2];
+    if (!fileA || !fileB) {
+      console.error("Usage: browser-env-check diff <profileA.json> <profileB.json>");
+      return 1;
+    }
+    const rawA = readJsonFile(fileA);
+    const rawB = readJsonFile(fileB);
+    const snapA = rawA && typeof rawA.snapshot === "object" ? rawA.snapshot : rawA;
+    const snapB = rawB && typeof rawB.snapshot === "object" ? rawB.snapshot : rawB;
+    const diffReport = compareProfiles(snapA, snapB);
+    const title = `Profile Diff (${path.basename(fileA)} vs ${path.basename(fileB)})`;
+    await maybeWriteReports(flags, title, diffReport);
+    if (flags.json) console.log(JSON.stringify(diffReport, null, 2));
+    else console.log(formatDiffTerminal(title, diffReport));
+    return 0;
   }
 
   if (cmd === "headers") {
@@ -256,7 +332,7 @@ export async function main(argv = process.argv.slice(2)) {
       timeZone: flags.tz,
       countryCode: flags.country,
     });
-    maybeWriteHtml(flags, "Browser Header Consistency", report);
+    await maybeWriteReports(flags, "Browser Header Consistency", report);
     if (flags.json) console.log(JSON.stringify(report, null, 2));
     else console.log(renderReport("Browser Header Consistency", report));
     return applyMinScoreGate(flags, report);
@@ -275,7 +351,7 @@ export async function main(argv = process.argv.slice(2)) {
       }
     }
     const report = analyzeEnvironmentConsistency({ localEnv, egress, share: flags.share });
-    maybeWriteHtml(flags, "browser-env-check", report);
+    await maybeWriteReports(flags, "browser-env-check", report);
     if (flags.json) console.log(JSON.stringify(report, null, 2));
     else console.log(renderReport("browser-env-check", report));
     return applyMinScoreGate(flags, report);

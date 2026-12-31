@@ -2,12 +2,13 @@
 
 # browser-env-check
 
-**Zero-dependency 6-dimension browser environment &amp; CDP auditor — catch timezone/locale mismatches, HTTP vs. JS Client Hints conflicts, Web Worker parity drift, API tampering (`lieCount`), CDP `Runtime.enable` leaks, and WebRTC exposure from your terminal or AI agent.**
+**Zero-dependency 6-dimension browser environment &amp; CDP auditor — Dedicated &amp; SharedWorker parity, WebGL GPU/OS sanity, TTS voice locales, `lieCount` tampering, CDP `Runtime.enable` leaks, WebRTC exposure, and zero-dep vector PDF export.**
 
 <p>
+  <a href="https://www.npmjs.com/package/browser-env-check"><img src="https://img.shields.io/npm/v/browser-env-check?style=flat-square&color=0958D9&labelColor=0F172A" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/browser-env-check"><img src="https://img.shields.io/npm/dm/browser-env-check?style=flat-square&color=0958D9&labelColor=0F172A" alt="npm downloads" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-0958D9?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/dependencies-0-0958D9?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/version-0.2.0-0958D9?style=flat-square&labelColor=0F172A" alt="v0.2.0" />
   <img src="https://img.shields.io/badge/license-MIT-0958D9?style=flat-square&labelColor=0F172A" alt="MIT License" />
   <a href="https://www.anbobrowser.com/"><img src="https://img.shields.io/badge/website-anbobrowser.com-0958D9?style=flat-square&labelColor=0F172A" alt="AnBoBrowser" /></a>
   <a href="https://glama.ai/mcp/servers/anbobrowser/browser-env-check"><img src="https://glama.ai/mcp/servers/anbobrowser/browser-env-check/badges/score.svg" alt="Glama MCP Server" /></a>
@@ -25,7 +26,7 @@ npx browser-env-check serve --open
 ```
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/report-preview.png?v=1" alt="browser-env-check 6-dimension local audit report preview" width="860" />
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/demo.gif?v=3" alt="browser-env-check v0.3.0 live 6-dimension audit terminal demo" width="860" />
 </p>
 
 </div>
@@ -37,53 +38,43 @@ npx browser-env-check serve --open
 ## How `browser-env-check` Compares
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/vs-mainstream.png?v=1" alt="browser-env-check vs CreepJS, BrowserScan, Pixelscan, and Rebrowser" width="860" />
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/vs-mainstream.png?v=3" alt="browser-env-check v0.3.0 vs CreepJS, BrowserScan, Pixelscan, and Rebrowser" width="860" />
 </p>
 
-| Capability | CreepJS | BrowserScan | Pixelscan | Rebrowser Detector | **`browser-env-check`** |
+| Capability | CreepJS | BrowserScan | Pixelscan | Rebrowser | **`browser-env-check` v0.3.0** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Egress vs. Timezone / Locale / `Date` Offset | Partial | Yes | Yes | No | **Yes** |
-| Real HTTP Headers vs. JS + High-Entropy Client Hints | No | Yes | Partial | No | **Yes** (`serve` mode) |
-| Window vs. Dedicated Web Worker Parity | Yes | Partial | No | No | **Yes** |
-| `lieCount` (Descriptor / `toString` / Canvas Noise) | Yes | Partial | No | No | **Yes** |
+| Egress vs. Timezone / Locale / TTS Voices | Partial | Yes | Yes | No | **Yes** |
+| Real HTTP Headers vs. JS + High-Entropy Hints | No | Yes | Partial | No | **Yes** (`serve` mode) |
+| Window vs. Dedicated &amp; SharedWorker Parity | Partial | Partial | No | No | **Yes** |
+| WebGL GPU vs. OS Cross-Layer Hardware Sanity | Partial | Partial | No | No | **Yes** |
+| `lieCount` (Descriptors / `toString` / Canvas / Intl / WebGL) | Yes | Partial | No | No | **Yes** |
 | CDP `Runtime.enable` &amp; Automation Globals | Partial | Partial | No | Yes | **Yes** |
 | WebRTC `host` / `srflx` Leak Check | Partial | Yes | Yes | No | **Yes** |
-| **CLI + CI Gate (`--min-score`, Exit Code `2`)** | No | No | No | No | **Yes** |
-| **Offline Flat HTML Report (`--html`)** | No | No | No | No | **Yes** |
-| **Zero-Dependency Local MCP Server (6 Tools)** | No | No | No | No | **Yes** |
-
----
-
-## The 6 Audit Dimensions (Weighted `S–D` Grade)
-
-1. **Network &amp; Egress Alignment (20%)** — Egress IP vs. system/`Intl` timezone, `Intl` vs. `Date.getTimezoneOffset()` internal consistency, and HTTP `Accept-Language` vs. `navigator.languages`.
-2. **Client Hints &amp; HTTP Headers (20%)** — HTTP `User-Agent` vs. JS `navigator.userAgent`, HTTP `Sec-CH-UA-Platform` vs. `userAgentData.platform`, and high-entropy `architecture`/`bitness` vs. WebGL GPU sanity checks.
-3. **Worker vs. Window Parity (20%)** — Compares 8 fields (`userAgent`, `platform`, `language`, `languages`, `timeZone`, `hardwareConcurrency`, `deviceMemory`, `userAgentData.platform`) between `window` and a Dedicated Web Worker.
-4. **API Integrity / `lieCount` (15%)** — Flags redefined own `webdriver` property descriptors, non-native `Function.prototype.toString`, non-native `HTMLCanvasElement.prototype.toDataURL`, and inconsistent dual-render Canvas hashes (noise injection).
-5. **Automation &amp; CDP Leaks (15%)** — Detects `navigator.webdriver`, Playwright/Puppeteer/`cdc_*` globals, `outerWidth === 0`, SwiftShader/llvmpipe software WebGL, and optional `Runtime.enable` console side-effects.
-6. **WebRTC ICE Exposure (10%)** — Flags unmasked LAN IPv4 `host` candidates and `srflx` public candidates diverging from HTTP egress (supports `--share` masking).
+| **Zero-Dep Vector PDF / HTML + Profile `diff`** | No | No | No | No | **Yes** |
+| **CLI CI Gate (`--min-score`, Exit Code `2`) + 7-Tool MCP** | No | No | No | No | **Yes** |
 
 ---
 
 ## Common Commands
 
 ```bash
-# 1. Start zero-intrusion local 6-dimension audit site (captures real HTTP + Accept-CH)
+# 1. Start zero-intrusion local 6-dimension audit site (real HTTP + Accept-CH + Workers + WebRTC)
 npx browser-env-check serve --open
 
-# 2. CI gate mode: exit code 2 if score < 85, export offline HTML report
-npx browser-env-check serve --once --json --min-score 85 --html audit-report.html
+# 2. CI gate mode: exit code 2 if score < 85, export zero-dep vector PDF & offline HTML report
+npx browser-env-check serve --once --pdf audit.pdf --html audit.html --min-score 85
 
-# 3. Quick local timezone/locale vs. egress check
-npx browser-env-check
-npx browser-env-check --offline
-npx browser-env-check --share
+# 3. Audit a saved browser snapshot JSON offline
+npx browser-env-check snapshot profile-a.json --pdf snapshot-audit.pdf
 
-# 4. Scan localhost CDP ports & audit a live browser over WebSocket
+# 4. Compare two profile snapshots (16 fields + similarityPct + HTML/PDF diff)
+npx browser-env-check diff profile-a.json profile-b.json --html diff.html
+
+# 5. Scan localhost CDP ports & audit a live browser over WebSocket
 npx browser-env-check scan
-npx browser-env-check cdp 9222 --html cdp-report.html
+npx browser-env-check cdp 9222 --pdf cdp-report.pdf
 
-# 5. Validate HTTP headers offline
+# 6. Validate HTTP headers offline
 npx browser-env-check headers \
   --ua "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0" \
   --platform "Windows" \
@@ -92,9 +83,22 @@ npx browser-env-check headers \
   --country "US"
 ```
 
+<details>
+<summary><strong>Preview offline HTML / PDF audit report</strong></summary>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbobrowser/browser-env-check/main/assets/report-preview.png?v=1" alt="browser-env-check 6-dimension local audit report preview" width="860" />
+</p>
+
+</details>
+
 ---
 
-## MCP Server Setup (Claude Code / Claude Desktop / Cursor / Windsurf)
+## AI Agent Setup (Skills &amp; 7-Tool MCP Server)
+
+```bash
+npx skills add anbobrowser/browser-env-check
+```
 
 ```json
 {
@@ -107,7 +111,20 @@ npx browser-env-check headers \
 }
 ```
 
-### Built-in MCP Tools (6)
+Or run via Docker (default `CMD ["mcp"]`, zero local Node.js required):
+
+```json
+{
+  "mcpServers": {
+    "browser-env-check": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "anbohq/browser-env-check"]
+    }
+  }
+}
+```
+
+### Built-in MCP Tools (7, All Read-Only)
 
 | Tool | Description |
 | :--- | :--- |
@@ -116,7 +133,8 @@ npx browser-env-check headers \
 | `audit_cdp_browser` | Run the 6-dimension audit read-only over a localhost CDP WebSocket |
 | `check_browser_headers` | Validate `User-Agent`, `Sec-CH-UA-Platform`, `Accept-Language`, timezone &amp; country |
 | `audit_fingerprint_payload` | Score any supplied browser snapshot (+ optional HTTP headers &amp; egress) |
-| `compare_profiles` | Compare two profile snapshots field-by-field to verify isolation or detect drift |
+| `compare_profiles` | Compare two profile snapshots across 16 fields with similarity percentage |
+| `get_browser_probe_script` | Return the self-contained JS probe expression for Playwright / Puppeteer / DevTools |
 
 ---
 
@@ -126,19 +144,16 @@ npx browser-env-check headers \
 import {
   auditBrowserSnapshot,
   compareProfiles,
-  startAuditServer,
-  renderHtmlReport,
+  writeReportFile,
 } from "browser-env-check";
 
-const audit = auditBrowserSnapshot({
-  snapshot,
-  httpHeaders,
-  egress,
-  share: true,
-});
+const audit = auditBrowserSnapshot({ snapshot, httpHeaders, egress, share: true });
 console.log(audit.grade, audit.score, audit.lieCount);
 
+await writeReportFile("audit-report.pdf", "Live Browser Audit", audit);
+
 const diff = compareProfiles(profileA, profileB);
+await writeReportFile("profile-diff.pdf", "Profile Diff", diff);
 ```
 
 ---

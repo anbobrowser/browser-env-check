@@ -23,6 +23,13 @@ export { buildBrowserProbeExpression } from "./probe-script.mjs";
 export { renderHtmlReport, startAuditServer } from "./server.mjs";
 
 export {
+  formatDiffTerminal,
+  generatePdfReport,
+  renderDiffHtmlReport,
+  writeReportFile,
+} from "./report.mjs";
+
+export {
   DEFAULT_CDP_PORTS,
   auditCdpEndpoint,
   probeCdpPort,

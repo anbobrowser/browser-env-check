@@ -1,4 +1,5 @@
 import readline from "node:readline";
+import { createRequire } from "node:module";
 import { collectLocalEnv } from "./local-env.mjs";
 import { fetchEgressInfo } from "./egress.mjs";
 import {
@@ -8,10 +9,14 @@ import {
   compareProfiles,
 } from "./analyzer.mjs";
 import { auditCdpEndpoint, DEFAULT_CDP_PORTS, scanCdpPorts } from "./cdp.mjs";
+import { buildBrowserProbeExpression } from "./probe-script.mjs";
+
+const require = createRequire(import.meta.url);
+const PKG_VERSION = require("../package.json").version;
 
 const SERVER_INFO = {
   name: "io.github.anbobrowser/browser-env-check",
-  version: "0.2.0",
+  version: PKG_VERSION,
 };
 
 const TOOLS = [
@@ -19,7 +24,7 @@ const TOOLS = [
     name: "check_env_consistency",
     description:
       "Check consistency between local system timezone/locale, proxy env vars (redacted), and optional egress IP metadata.",
-    annotations: { readOnlyHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: "object",
       properties: {
@@ -32,7 +37,7 @@ const TOOLS = [
     name: "scan_cdp_browsers",
     description:
       "Scan localhost Chrome DevTools Protocol (CDP) ports to discover running Chrome, Playwright, or isolated browser instances.",
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -47,8 +52,8 @@ const TOOLS = [
   {
     name: "audit_cdp_browser",
     description:
-      "Connect read-only to a localhost CDP endpoint (port or URL) and run the 6-dimension audit (egress alignment, Client Hints, Worker parity, lie detection, automation flags, and WebRTC).",
-    annotations: { readOnlyHint: true, openWorldHint: true },
+      "Connect read-only to a localhost CDP endpoint (port or URL) and run the 6-dimension audit (egress alignment, Client Hints, Dedicated & SharedWorker parity, GPU/OS sanity, lieCount, automation flags, and WebRTC).",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: "object",
       required: ["target"],
@@ -63,7 +68,7 @@ const TOOLS = [
     name: "check_browser_headers",
     description:
       "Validate consistency among User-Agent, Sec-CH-UA-Platform, Accept-Language, timezone, and target country code.",
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -78,8 +83,8 @@ const TOOLS = [
   {
     name: "audit_fingerprint_payload",
     description:
-      "Run the full 6-dimension audit (network/egress, Client Hints/headers, Worker parity, lieCount, automation/CDP, WebRTC) on any supplied browser snapshot payload.",
-    annotations: { readOnlyHint: true, openWorldHint: false },
+      "Run the full 6-dimension audit (network/egress & TTS voices, Client Hints/headers & GPU/OS sanity, Dedicated & SharedWorker parity, lieCount, automation/CDP & screen geometry, WebRTC) on any supplied browser snapshot payload.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       required: ["snapshot"],
@@ -94,14 +99,29 @@ const TOOLS = [
   {
     name: "compare_profiles",
     description:
-      "Compare two browser environment snapshots field-by-field to verify isolation or detect fingerprint drift.",
-    annotations: { readOnlyHint: true, openWorldHint: false },
+      "Compare two browser environment snapshots across 16 fields to verify isolation, calculate similarity percentage, or detect fingerprint drift.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       required: ["profileA", "profileB"],
       properties: {
         profileA: { type: "object", description: "First browser profile snapshot." },
         profileB: { type: "object", description: "Second browser profile snapshot." },
+      },
+    },
+  },
+  {
+    name: "get_browser_probe_script",
+    description:
+      "Return the self-contained zero-dependency browser JS probe expression for Playwright, Puppeteer, or DevTools console evaluation.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        enableCdpProbe: {
+          type: "boolean",
+          description: "Include the optional CDP Runtime.enable console.debug side-effect probe (default: false).",
+        },
       },
     },
   },
@@ -173,6 +193,14 @@ export async function handleMcpRequest(msg) {
           throw new Error("Missing required parameters: profileA and profileB");
         }
         data = compareProfiles(args.profileA, args.profileB);
+      } else if (name === "get_browser_probe_script") {
+        const expression = buildBrowserProbeExpression({ enableCdpProbe: Boolean(args.enableCdpProbe) });
+        data = {
+          version: PKG_VERSION,
+          enableCdpProbe: Boolean(args.enableCdpProbe),
+          usage: "Evaluate inside page.evaluate(...) or DevTools console, then pass the result to audit_fingerprint_payload.",
+          expression,
+        };
       } else {
         return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${name}` } };
       }

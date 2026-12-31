@@ -206,6 +206,30 @@ export function auditBrowserSnapshot({
     }
   }
 
+  // TTS SpeechSynthesis voice locale consistency
+  if (Array.isArray(snapshot.speechVoiceLangs) && snapshot.speechVoiceLangs.length > 0 && snapshot.language) {
+    const declaredPrimary = primaryLangSubtag(snapshot.language);
+    const voicePrimaries = new Set(snapshot.speechVoiceLangs.map((v) => primaryLangSubtag(v)).filter(Boolean));
+    if (declaredPrimary && declaredPrimary !== "en" && !voicePrimaries.has(declaredPrimary)) {
+      netScore -= 12;
+      const sample = snapshot.speechVoiceLangs.slice(0, 5).join(", ");
+      pushCheck(netChecks, {
+        id: "speech_locale_alignment",
+        label: "TTS Voice Locales vs Language",
+        status: "warn",
+        detail: `Declared language (${declaredPrimary}) not present in system speechSynthesis voices (${sample})`,
+      });
+      issues.push(`speechSynthesis voices (${sample}) do not include declared language "${declaredPrimary}".`);
+    } else if (declaredPrimary) {
+      pushCheck(netChecks, {
+        id: "speech_locale_alignment",
+        label: "TTS Voice Locales vs Language",
+        status: "pass",
+        detail: `speechSynthesis voices align with ${declaredPrimary} (${snapshot.speechVoiceLangs.length} voice locale(s))`,
+      });
+    }
+  }
+
   // ── Dimension 2: Client Hints & HTTP Headers ──────────────────────
   const chChecks = [];
   let chScore = 100;
@@ -292,6 +316,64 @@ export function auditBrowserSnapshot({
     }
   }
 
+  // navigator.platform vs User-Agent OS cross-check
+  if (uaOs && snapshot.platform) {
+    const plat = String(snapshot.platform);
+    const expectedOk =
+      (uaOs === "Windows" && /^Win/i.test(plat)) ||
+      (uaOs === "macOS" && /^Mac/i.test(plat)) ||
+      (uaOs === "Linux" && /^Linux/i.test(plat)) ||
+      (uaOs === "Android" && /Linux|Android/i.test(plat)) ||
+      (uaOs === "iOS" && /iPhone|iPad|iPod|Mac/i.test(plat)) ||
+      (uaOs === "ChromeOS" && /Linux|CrOS/i.test(plat));
+    pushCheck(chChecks, {
+      id: "ua_platform_prop",
+      label: "UA OS vs navigator.platform",
+      status: expectedOk ? "pass" : "fail",
+      detail: expectedOk
+        ? `Aligned (${uaOs} / ${plat})`
+        : `Mismatch: User-Agent=${uaOs} vs navigator.platform="${plat}"`,
+    });
+    if (!expectedOk) {
+      chScore -= 35;
+      issues.push(`User-Agent OS (${uaOs}) conflicts with navigator.platform (${plat}).`);
+      recommendations.push("Match navigator.platform to the User-Agent operating system at the browser profile layer.");
+    }
+  }
+
+  // WebGL GPU renderer vs OS cross-layer hardware sanity check
+  if (uaOs && snapshot.webglRenderer) {
+    const r = String(snapshot.webglRenderer);
+    const d3dOnNonWin = /direct3d|d3d11|d3d9/i.test(r) && uaOs !== "Windows";
+    const appleGpuOnNonApple = /apple\s*(m\d|gpu)|angle\s*\(\s*apple/i.test(r) && uaOs !== "macOS" && uaOs !== "iOS";
+    if (d3dOnNonWin) {
+      chScore -= 35;
+      pushCheck(chChecks, {
+        id: "gpu_os_sanity",
+        label: "WebGL GPU vs OS Sanity",
+        status: "fail",
+        detail: `Direct3D renderer (${r}) cannot appear natively on ${uaOs}`,
+      });
+      issues.push(`WebGL renderer (${r}) indicates Windows Direct3D while User-Agent reports ${uaOs}.`);
+    } else if (appleGpuOnNonApple) {
+      chScore -= 35;
+      pushCheck(chChecks, {
+        id: "gpu_os_sanity",
+        label: "WebGL GPU vs OS Sanity",
+        status: "fail",
+        detail: `Apple GPU renderer (${r}) cannot appear natively on ${uaOs}`,
+      });
+      issues.push(`WebGL renderer (${r}) indicates Apple Silicon/GPU while User-Agent reports ${uaOs}.`);
+    } else {
+      pushCheck(chChecks, {
+        id: "gpu_os_sanity",
+        label: "WebGL GPU vs OS Sanity",
+        status: "pass",
+        detail: `GPU renderer aligns with ${uaOs}`,
+      });
+    }
+  }
+
   // ── Dimension 3: Worker vs Window Parity ──────────────────────────
   const workerChecks = [];
   let workerScore = 100;
@@ -338,6 +420,46 @@ export function auditBrowserSnapshot({
       });
       issues.push(`Window vs Worker mismatch detected: ${diffs.join("; ")}`);
       recommendations.push("Propagate profile settings consistently to both Window and Web Worker scopes.");
+    }
+  }
+
+  // SharedWorker cross-thread parity (when available)
+  if (snapshot.sharedWorker && typeof snapshot.sharedWorker === "object") {
+    const sw = snapshot.sharedWorker;
+    const swDiffs = [];
+    const checkSwPair = (field, winVal, swVal) => {
+      const a = Array.isArray(winVal) ? winVal.join(",") : String(winVal ?? "");
+      const b = Array.isArray(swVal) ? swVal.join(",") : String(swVal ?? "");
+      if (a && b && a !== b) {
+        swDiffs.push(`${field}: window="${a}" vs sharedWorker="${b}"`);
+      }
+    };
+    checkSwPair("userAgent", snapshot.userAgent, sw.userAgent);
+    checkSwPair("platform", snapshot.platform, sw.platform);
+    checkSwPair("language", snapshot.language, sw.language);
+    checkSwPair("languages", snapshot.languages, sw.languages);
+    checkSwPair("timeZone", snapshot.timeZone, sw.timeZone);
+    checkSwPair("hardwareConcurrency", snapshot.hardwareConcurrency, sw.hardwareConcurrency);
+    checkSwPair("deviceMemory", snapshot.deviceMemory, sw.deviceMemory);
+    checkSwPair("userAgentData.platform", snapshot.userAgentDataPlatform, sw.userAgentDataPlatform);
+
+    if (swDiffs.length === 0) {
+      pushCheck(workerChecks, {
+        id: "shared_worker_parity",
+        label: "Window vs SharedWorker Parity",
+        status: "pass",
+        detail: "All 8 checked navigator & Intl fields match between Window and SharedWorker",
+      });
+    } else {
+      workerScore -= Math.min(100, swDiffs.length * 30);
+      pushCheck(workerChecks, {
+        id: "shared_worker_parity",
+        label: "Window vs SharedWorker Parity",
+        status: "fail",
+        detail: `SHARED_WORKER_MISMATCH (${swDiffs.length}): ${swDiffs.join("; ")}`,
+      });
+      issues.push(`Window vs SharedWorker mismatch detected: ${swDiffs.join("; ")}`);
+      recommendations.push("Apply the same navigator and Intl overrides inside SharedWorker contexts.");
     }
   }
 
@@ -469,6 +591,29 @@ export function auditBrowserSnapshot({
     }
   }
 
+  if (snapshot.screenWidth > 0 && snapshot.screenHeight > 0) {
+    const badAvailH = snapshot.availHeight > 0 && snapshot.availHeight > snapshot.screenHeight;
+    const badAvailW = snapshot.availWidth > 0 && snapshot.availWidth > snapshot.screenWidth;
+    const badInnerW = snapshot.innerWidth > 0 && snapshot.innerWidth > snapshot.screenWidth + 64;
+    if (badAvailH || badAvailW || badInnerW) {
+      autoScore -= 15;
+      pushCheck(autoChecks, {
+        id: "screen_geometry",
+        label: "Screen & Viewport Geometry",
+        status: "warn",
+        detail: `Anomalous geometry: screen=${snapshot.screenWidth}x${snapshot.screenHeight}, avail=${snapshot.availWidth || "?"}x${snapshot.availHeight || "?"}, inner=${snapshot.innerWidth}x${snapshot.innerHeight}`,
+      });
+      issues.push("Screen/viewport geometry is inconsistent (avail exceeds screen or inner exceeds screen).");
+    } else {
+      pushCheck(autoChecks, {
+        id: "screen_geometry",
+        label: "Screen & Viewport Geometry",
+        status: "pass",
+        detail: `${snapshot.screenWidth}x${snapshot.screenHeight}${snapshot.availHeight ? ` (avail ${snapshot.availWidth}x${snapshot.availHeight})` : ""}`,
+      });
+    }
+  }
+
   // ── Dimension 6: WebRTC ICE Exposure ──────────────────────────────
   const rtcChecks = [];
   let rtcScore = 100;
@@ -565,6 +710,11 @@ export function compareProfiles(profileA = {}, profileB = {}) {
     "deviceMemory",
     "screenWidth",
     "screenHeight",
+    "availWidth",
+    "availHeight",
+    "colorDepth",
+    "devicePixelRatio",
+    "webglVendor",
     "webglRenderer",
     "canvasHash",
   ];
@@ -581,10 +731,14 @@ export function compareProfiles(profileA = {}, profileB = {}) {
     }
   }
 
+  const totalCompared = matchedFields.length + differences.length;
+  const similarityPct = totalCompared > 0 ? Math.round((matchedFields.length / totalCompared) * 100) : 100;
+
   return {
     identical: differences.length === 0,
     matchedCount: matchedFields.length,
     diffCount: differences.length,
+    similarityPct,
     matchedFields,
     differences,
   };

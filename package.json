@@ -1,8 +1,8 @@
 {
   "name": "browser-env-check",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "mcpName": "io.github.anbobrowser/browser-env-check",
-  "description": "Zero-dependency 6-dimension browser environment & CDP auditor (CLI + local serve + MCP): egress vs. timezone/locale, Client Hints, Worker parity, lieCount, Runtime.enable & WebRTC checks.",
+  "description": "Zero-dependency 6-dimension browser environment & CDP auditor (CLI + local serve + 7-tool MCP): egress/timezone, Client Hints, Dedicated & SharedWorker parity, GPU/OS sanity, lieCount, WebRTC & vector PDF reports.",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
@@ -40,6 +40,10 @@
     "webdriver",
     "user-agent",
     "client-hints",
+    "sharedworker",
+    "webgl",
+    "anti-detect",
+    "pdf-report",
     "diagnostics",
     "mcp",
     "mcp-server",
